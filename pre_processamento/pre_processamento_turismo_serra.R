@@ -1,10 +1,11 @@
+#!/usr/bin/env Rscript
 # ==============================================================================
 # Script: pre_processamento_turismo_serra.R (Silver)
 # Objetivo: Limpeza, tipagem e enriquecimento via bases de referência Gold
-#           (base_bairros, base_municipios, base_cnae) — leitura via read_parquet
+#           (base_bairros_brasil, base_municipios_brasil, base_cnae) — leitura via read_parquet
 # Entrada:  bronze/turismo_serra/turismo_serra_YYYYMMDD.parquet
-#           gold/base_bairros/gold_bairros_YYYYMMDD.parquet
-#           gold/base_municipios/gold_municipios_YYYYMMDD.parquet
+#           gold/base_bairros_brasil/gold_bairros_YYYYMMDD.parquet
+#           gold/base_municipios_brasil/gold_municipios_YYYYMMDD.parquet
 #           gold/base_cnae/gold_cnae_YYYYMMDD.parquet
 # Saída:    silver/turismo_serra/turismo_serra_YYYYMMDD.parquet
 # ==============================================================================
@@ -18,6 +19,21 @@ source("utils.R")
 
 Sys.setlocale("LC_ALL", "C.UTF-8")
 
+ANO_INICIAL <- 2024L
+VALOR_NOTA_DESCARTADA <- 12793282740
+DATA_NOTA_DESCARTADA <- as.Date("2024-11-06")
+
+# Variações observadas na fonte e seus pares oficiais em gold/base_bairros_brasil.
+# CENTRO foi desambiguado pelo CEP do prestador.
+ALIASES_BAIRRO <- c(
+  "DE FATIMA" = "BAIRRO DE FATIMA",
+  "DAS LARANJEIRAS" = "BAIRRO DAS LARANJEIRAS",
+  "P.RES.LARANJEIRAS" = "PARQUE RESIDENCIAL LARANJEIRAS",
+  "P.R LARANJEIRAS" = "PARQUE RESIDENCIAL LARANJEIRAS",
+  "P. R. LARANJEIRAS" = "PARQUE RESIDENCIAL LARANJEIRAS",
+  "TIMS" = "TERMINAL INTERMODAL DA SERRA"
+)
+
 # ------------------------------------------------------------------------------
 # 0. Utilitários
 # ------------------------------------------------------------------------------
@@ -27,6 +43,17 @@ normalizar_texto <- function(x) {
 
 normalizar_cod_cnae <- function(x) {
   str_remove_all(str_squish(x), "[.\\-/\\s]")
+}
+
+aplicar_alias_bairro <- function(nome_normalizado, cep) {
+  cep_normalizado <- str_remove_all(as.character(cep), "[^0-9]")
+  alias_direto <- unname(ALIASES_BAIRRO[nome_normalizado])
+
+  case_when(
+    nome_normalizado == "CENTRO" & cep_normalizado == "29176970" ~ "SERRA CENTRO",
+    !is.na(alias_direto) ~ alias_direto,
+    TRUE ~ nome_normalizado
+  )
 }
 
 normalizar_uf <- function(x) {
@@ -130,21 +157,6 @@ fuzzy_match_lookup <- function(valores_brutos, referencia, threshold = 0.85) {
     )
 }
 
-#' Identifica outliers estatísticos (> 3 desvios-padrão da média) para remoção.
-marcar_outliers <- function(x) {
-  media  <- mean(x, na.rm = TRUE)
-  desvio <- sd(x, na.rm = TRUE)
-  limite_superior <- media + 3 * desvio
-  limite_inferior <- media - 3 * desvio
-  
-  is_outlier <- !is.na(x) & (x > limite_superior | x < limite_inferior)
-  list(
-    flag = is_outlier,
-    limite_inferior = limite_inferior,
-    limite_superior = limite_superior
-  )
-}
-
 fuzzy_match_lookup_uf <- function(cidades, ufs, referencia, threshold = 0.85) {
   entradas <- tibble::tibble(valor_bruto = cidades, uf = ufs) |>
     filter(!is.na(valor_bruto), valor_bruto != "") |>
@@ -185,13 +197,13 @@ read_inputs <- function() {
   cat("[SILVER] Carregando Bronze e bases de referência...\n")
   
   bronze     <- read_latest_parquet_from_minio("bronze/turismo_serra/")
-  bairros    <- read_latest_parquet_from_minio("gold/base_bairros/")
-  municipios <- read_latest_parquet_from_minio("gold/base_municipios/")
+  bairros    <- read_latest_parquet_from_minio("gold/base_bairros_brasil/")
+  municipios <- read_latest_parquet_from_minio("gold/base_municipios_brasil/")
   cnae       <- read_latest_parquet_from_minio("gold/base_cnae/")
   
   if (is.null(bronze))     stop("Nenhum arquivo bronze encontrado.")
-  if (is.null(bairros))    stop("Nenhum arquivo gold/base_bairros encontrado.")
-  if (is.null(municipios)) stop("Nenhum arquivo gold/base_municipios encontrado.")
+  if (is.null(bairros))    stop("Nenhum arquivo gold/base_bairros_brasil encontrado.")
+  if (is.null(municipios)) stop("Nenhum arquivo gold/base_municipios_brasil encontrado.")
   if (is.null(cnae))       stop("Nenhum arquivo gold/base_cnae encontrado.")
   
   list(bronze = bronze, bairros = bairros, municipios = municipios, cnae = cnae)
@@ -202,6 +214,20 @@ read_inputs <- function() {
 # ------------------------------------------------------------------------------
 process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
   cat(sprintf("[SILVER] Processando %d registros...\n", nrow(bronze)))
+
+  colunas_obrigatorias <- c(
+    "vlrservicos", "iss", "totalliquido", "mesreferencia", "anoreferencia",
+    "dtprestacao", "prestadorbairro", "prestacaoservico", "tomadorcidade",
+    "tomadorestado", "cnaeprestador", "descrcnae", "origem_arquivo",
+    "prestadorcep"  # usada por aplicar_alias_bairro() para desambiguar CENTRO
+  )
+  colunas_ausentes <- setdiff(colunas_obrigatorias, names(bronze))
+  if (length(colunas_ausentes) > 0) {
+    stop(sprintf(
+      "A Bronze não possui as colunas obrigatórias: %s",
+      paste(colunas_ausentes, collapse = ", ")
+    ))
+  }
   
   # 2.1 Tipagem, filtro de período e marcação de outliers
   dados <- bronze |>
@@ -211,10 +237,23 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
       totalliquido  = corrigir_valores(totalliquido),
       mesreferencia = as.integer(mesreferencia),
       anoreferencia = as.integer(anoreferencia),
-      dtprestacao   = as.Date(dtprestacao)
+      dtprestacao   = suppressWarnings(as.Date(lubridate::parse_date_time(
+        dtprestacao,
+        orders = c("ymd HMS", "ymd", "dmy HMS", "dmy", "mdy HMS", "mdy"),
+        quiet = TRUE
+      )))
     )
   
   n_total <- nrow(dados)
+  if (n_total == 0) stop("A Bronze foi lida, mas não contém registros.")
+
+  n_data_invalida <- sum(is.na(dados$dtprestacao))
+  if (n_data_invalida > 0) {
+    cat(sprintf(
+      "[SILVER][AVISO] %d de %d registro(s) com dtprestacao inválida.\n",
+      n_data_invalida, n_total
+    ))
+  }
   n_sem_periodo <- sum(is.na(dados$anoreferencia) | is.na(dados$mesreferencia))
   if (n_sem_periodo > 0) {
     cat(sprintf(
@@ -228,7 +267,7 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
   n_falha_valor   <- sum(is.na(dados$vlrservicos) | dados$vlrservicos <= 0)
   n_falha_periodo <- sum(
     !is.na(dados$anoreferencia) & !is.na(dados$mesreferencia) &
-      !(dados$anoreferencia > 2024 | (dados$anoreferencia == 2024 & dados$mesreferencia >= 1))
+      dados$anoreferencia < ANO_INICIAL
   )
   cat(sprintf(
     "[SILVER] Diagnóstico de filtros (não cumulativo): %d registro(s) com valor inválido/zero | %d registro(s) com período anterior a jan/2024.\n",
@@ -249,23 +288,35 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
     filter(!is.na(vlrservicos), vlrservicos > 0) |>
     # Apenas dados a partir de janeiro de 2024
     filter(!is.na(anoreferencia), !is.na(mesreferencia)) |>
-    filter(anoreferencia > 2024 | (anoreferencia == 2024 & mesreferencia >= 1))
+    filter(anoreferencia >= ANO_INICIAL)
   
   cat(sprintf(
     "[SILVER] Após filtros de valor e período: %d de %d registros (%.1f%%) mantidos.\n",
     nrow(dados), n_total, 100 * nrow(dados) / n_total
   ))
   
-  outliers_resultado <- marcar_outliers(dados$vlrservicos)
-  n_outliers <- sum(outliers_resultado$flag, na.rm = TRUE)
-  if (n_outliers > 0) {
-    cat(sprintf(
-      "[SILVER][AVISO] %d registro(s) identificado(s) como outlier (limite superior: R$ %.2f) e removido(s) da base analitica.\n",
-      n_outliers, outliers_resultado$limite_superior
-    ))
+  if (nrow(dados) == 0) {
+    stop("Nenhum registro permaneceu após os filtros de valor e período.")
   }
-  dados <- dados[!outliers_resultado$flag, , drop = FALSE]
-  
+
+  # Exclusão aprovada após inspeção do Top 20. A assinatura usa valor e data
+  # porque a fonte não fornece o número da NFS-e. Remove as duas ocorrências
+  # da mesma operação, presentes em arquivos CNAE diferentes.
+  nota_descartada <-
+    dados$vlrservicos == VALOR_NOTA_DESCARTADA &
+    dados$dtprestacao == DATA_NOTA_DESCARTADA &
+    dados$anoreferencia == 2024L &
+    dados$mesreferencia == 11L
+  nota_descartada[is.na(nota_descartada)] <- FALSE
+  n_nota_descartada <- sum(nota_descartada)
+  cat(sprintf(
+    "[SILVER] Nota de R$ %.2f em %s: %d ocorrência(s) descartada(s).\n",
+    VALOR_NOTA_DESCARTADA,
+    format(DATA_NOTA_DESCARTADA, "%Y-%m-%d"),
+    n_nota_descartada
+  ))
+  dados <- dados[!nota_descartada, , drop = FALSE]
+
   # 2.2 Chaves de join normalizadas (removidas ao final)
   #     key_cnae usa o nome do arquivo de origem (origem_arquivo), não o
   #     campo cnaeprestador da linha: o nome do CSV é sempre o código CNAE
@@ -274,7 +325,8 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
   #     ex: "5611-02-02" em vez de "5611-2/02").
   dados <- dados |>
     mutate(
-      key_bairro     = normalizar_texto(prestadorbairro),
+      key_bairro_bruto = normalizar_texto(prestadorbairro),
+      key_bairro = aplicar_alias_bairro(key_bairro_bruto, prestadorcep),
       key_cidade_tom = normalizar_texto(tomadorcidade),
       key_uf_tom     = normalizar_uf(tomadorestado),
       cod_cnae_arquivo = normalizar_cod_cnae(str_remove(origem_arquivo, "\\.csv$")),
@@ -311,7 +363,8 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
     left_join(
       ref_bairros_serra |> rename(bairro_padronizado = nome_bairro),
       by = "bairro_padronizado"
-    )
+    ) |>
+    select(-key_bairro_bruto)
   
   n_bairro_baixa_confianca <- sum(!match_bairro$confianca_alta, na.rm = TRUE)
   if (n_bairro_baixa_confianca > 0) {
@@ -502,8 +555,8 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
       uf_tomador = key_uf_tom,
       origem_cliente = case_when(
         is.na(cidade_tom_padronizada) | cidade_tom_padronizada == "" ~ NA_character_,
-        cidade_tom_padronizada == "SERRA" ~ "Consumo Interno",
-        TRUE ~ "Consumo Externo"
+        cidade_tom_padronizada == "SERRA" ~ "CONSUMO INTERNO",
+        TRUE ~ "CONSUMO EXTERNO"
       )
     )
   

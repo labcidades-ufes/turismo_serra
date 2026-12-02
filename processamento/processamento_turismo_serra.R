@@ -1,3 +1,4 @@
+#!/usr/bin/env Rscript
 # ==============================================================================
 # Script: processamento_turismo_serra.R (Gold)
 # Objetivo: Calcular indicadores econômicos de turismo e gravar camada Gold
@@ -24,6 +25,7 @@ MESES_COMPLETO <- c("Janeiro","Fevereiro","Março","Abril","Maio","Junho",
 ler_silver <- function() {
   cat("[GOLD] Lendo Silver...\n")
   arquivos <- list_parquet_files_in_minio("silver/turismo_serra/")
+  arquivos <- arquivos[grepl("turismo_serra_[0-9]{8}\\.parquet$", arquivos)]
   if (length(arquivos) == 0) stop("Nenhum arquivo silver encontrado.")
   caminho <- sub(
     sprintf("^s3://%s/", Sys.getenv("MINIO_BUCKET", "airflow")), "",
@@ -38,6 +40,16 @@ ler_silver <- function() {
 # ------------------------------------------------------------------------------
 calcular_indicadores_mensais <- function(dados) {
   cat("[GOLD] Calculando indicadores mensais...\n")
+
+  if (nrow(dados) == 0) stop("A Silver foi lida, mas não contém registros.")
+  meses_invalidos <- unique(as.integer(dados$mesreferencia))
+  meses_invalidos <- meses_invalidos[is.na(meses_invalidos) | !(meses_invalidos %in% 1:12)]
+  if (length(meses_invalidos) > 0) {
+    stop(sprintf(
+      "A Silver contém mês(es) de referência inválido(s): %s",
+      paste(meses_invalidos, collapse = ", ")
+    ))
+  }
   
   dados |>
     mutate(
@@ -51,15 +63,18 @@ calcular_indicadores_mensais <- function(dados) {
       total_iss            = sum(iss, na.rm = TRUE),
       qtd_operacoes        = n(),
       ticket_medio         = mean(vlrservicos, na.rm = TRUE),
-      qtd_consumo_interno  = sum(origem_cliente == "Consumo Interno",  na.rm = TRUE),
-      qtd_consumo_externo  = sum(origem_cliente == "Consumo Externo", na.rm = TRUE),
+      # A Silver grava origem_cliente em maiúsculas; toupper() mantém a contagem
+      # correta mesmo que a caixa mude no futuro.
+      qtd_consumo_interno  = sum(toupper(origem_cliente) == "CONSUMO INTERNO", na.rm = TRUE),
+      qtd_consumo_externo  = sum(toupper(origem_cliente) == "CONSUMO EXTERNO", na.rm = TRUE),
       .groups = "drop"
     ) |>
     arrange(ano, mes) |>
     mutate(
       # Índice de atividade: evolução relativa ao primeiro mês da série
       indice_atividade  = faturamento_mensal / first(faturamento_mensal[faturamento_mensal > 0]),
-      # Sazonalidade: desvio em relação à média histórica
+      # Sazonalidade adotada pelo projeto: desvio em relação à média histórica,
+      # sem ajuste de inflação.
       variacao_sazonal  = (faturamento_mensal / mean(faturamento_mensal)) - 1,
       # Variação mês a mês
       variacao_mom      = (faturamento_mensal / lag(faturamento_mensal)) - 1,

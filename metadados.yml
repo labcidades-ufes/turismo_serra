@@ -1,0 +1,140 @@
+# metadados.yml — ficha da base
+# Governança: https://github.com/labcidades-ufes/datalake/wiki/Governanca-de-Dados
+# Modelo:     https://github.com/labcidades-ufes/datalake/wiki/Ficha-da-Base
+# Campos marcados "A DEFINIR" ou "confirmar" dependem do Curador.
+
+identificador: turismo_serra
+descricao: >
+  Indicadores econômicos do setor de turismo do município da Serra/ES, apurados a partir
+  das notas fiscais de serviço (NFS-e/ISS) da Prefeitura, a partir de jan/2024. A silver
+  enriquece cada nota com bairro, município (prestação e tomador) e CNAE oficiais; a gold
+  traz faturamento, ISS, ticket médio, sazonalidade e a divisão entre consumo interno e
+  externo.
+
+curador:
+  nome: A DEFINIR          # igual ao owner da DAG — [G-4.1]
+  contato: A DEFINIR
+  designado_em: A DEFINIR
+
+estado: homologacao        # proposta | homologacao | producao | manutencao_reduzida | depreciada | descomissionada
+criticidade: relevante     # confirmar: passa a critica se alimentar painel externo ou entrega à Prefeitura — [G-8.2]
+
+fonte:
+  origem: Prefeitura Municipal da Serra/ES — NFS-e das atividades do turismo, por CNAE
+  endereco: https://drive.google.com/drive/folders/1IB6MeE8q9UlgGaABJ1sSBh4CRqQTY89p
+  forma_de_obtencao: arquivo cedido (pasta pública do Google Drive; um arquivo por CNAE)
+  condicoes_de_uso: >
+    A DEFINIR: registrar o acordo com a Prefeitura da Serra (finalidade, redistribuição
+    e forma de citação). Até lá, uso restrito ao projeto.
+
+periodicidade:
+  fonte: mensal (arquivos chegam ao Drive em data variável)
+  coleta: "@weekly"        # igual ao schedule da DAG
+
+cobertura:
+  territorial: Serra/ES (prestadores); tomadores de qualquer município
+  temporal: jan/2024 até o presente (filtro aplicado na silver)
+
+classificacao:             # por tabela — [G-9.1]; §9.2 propõe Interno até publicação
+  - tabela: bronze/turismo_serra/turismo_serra
+    nivel: interno
+    justificativa: >
+      Microdado de nota fiscal cedido pela Prefeitura. Confirmar se os arquivos trazem
+      CPF/CNPJ ou nome de prestador/tomador; se trouxerem, o nível é pessoal.
+  - tabela: silver/turismo_serra/turismo_serra
+    nivel: interno
+    justificativa: Mesmo conteúdo da bronze, tipado e enriquecido; mesma ressalva.
+  - tabela: gold/turismo_serra/turismo_serra_indicadores_mensais
+    nivel: interno
+    justificativa: Agregado mensal; abertura conforme acordo com a Prefeitura.
+  - tabela: gold/turismo_serra/turismo_serra_indicadores_cnae
+    nivel: interno
+    justificativa: Agregado por mês e CNAE; abertura conforme acordo com a Prefeitura.
+  - tabela: gold/turismo_serra/turismo_serra_indicadores_origem
+    nivel: interno
+    justificativa: Agregado por mês e origem do consumo; abertura conforme acordo com a Prefeitura.
+  - tabela: gold/turismo_serra/turismo_serra_detalhe
+    nivel: interno
+    justificativa: Nível de nota fiscal; mesma ressalva da bronze.
+
+tabelas:
+  - caminho: bronze/turismo_serra/turismo_serra_<AAAAMMDD>.parquet
+    camada: bronze
+    granularidade: uma linha por nota fiscal, todas as colunas originais como texto
+    chave: []              # a fonte não fornece o número da NFS-e
+    volume_aproximado: A DEFINIR (anotar após a primeira carga)
+  - caminho: silver/turismo_serra/turismo_serra_<AAAAMMDD>.parquet
+    camada: silver
+    granularidade: uma linha por nota fiscal válida a partir de jan/2024
+    chave: []
+    volume_aproximado: A DEFINIR
+  - caminho: gold/turismo_serra/turismo_serra_indicadores_mensais_<AAAAMMDD>.parquet
+    camada: gold
+    granularidade: mês
+    chave: [ano, mes]
+    volume_aproximado: um registro por mês da série
+  - caminho: gold/turismo_serra/turismo_serra_indicadores_cnae_<AAAAMMDD>.parquet
+    camada: gold
+    granularidade: mês x subclasse CNAE
+    chave: [ano, mes, cod_cnae]
+    volume_aproximado: A DEFINIR
+  - caminho: gold/turismo_serra/turismo_serra_indicadores_origem_<AAAAMMDD>.parquet
+    camada: gold
+    granularidade: mês x origem do consumo
+    chave: [ano, mes, origem_cliente]
+    volume_aproximado: até dois registros por mês
+  - caminho: gold/turismo_serra/turismo_serra_detalhe_<AAAAMMDD>.parquet
+    camada: gold
+    granularidade: uma linha por nota fiscal (silver + indicadores do mês)
+    chave: []
+    volume_aproximado: igual à silver
+
+dicionario: docs/dicionario.md
+
+qualidade:                 # falha => quit(status = 1) — [G-8.1]
+  - dimensao: completude
+    regra: coleta falha se qualquer arquivo da pasta do Drive não for lido
+    justificativa: Arquivo faltante significa CNAE ou período ausente nos indicadores.
+  - dimensao: conformidade
+    regra: todo arquivo contém as colunas de COLUNAS_OBRIGATORIAS (coleta) e a bronze contém as colunas obrigatórias (silver)
+    justificativa: Mudança de layout da fonte deve parar o pipeline — §8.3.
+  - dimensao: completude
+    regra: bronze, silver e silver filtrada (valor > 0, a partir de 2024) com ao menos um registro
+    justificativa: Carga vazia não produz indicador válido.
+  - dimensao: conformidade
+    regra: mesreferencia da silver entre 1 e 12
+    justificativa: Mês inválido distorce a série mensal.
+
+dependencias:
+  consome: [base_bairros_brasil, base_municipios_brasil, base_cnae]    # gold de cada uma — [G-6.2]
+  consumida_por: []        # confirmar: painel Shiny, painel-conecta-turismo-datalake, base_boletim_ecotur
+
+retencao:
+  bronze: A DEFINIR
+  silver: A DEFINIR
+  gold: todas as versões que sustentaram entrega
+  preservar: []
+
+consumidores:
+  interno: true
+  parceiros: []            # A DEFINIR: Prefeitura da Serra, se houver entrega formal
+  publicado: false
+
+limitacoes_conhecidas: >
+  A fonte não fornece o número da NFS-e, então não há chave natural nem como detectar
+  duplicidade entre arquivos de CNAE diferentes. O CNAE de cada nota vem do nome do
+  arquivo, não do campo da nota (que tem formatação inconsistente). O campo de local de
+  prestação não comprova incidência do ISS nem domicílio do prestador. Bairro e município
+  vêm de fuzzy matching (Jaro-Winkler, limiar 0,85); abaixo do limiar o valor original é
+  mantido. A variação sazonal é o desvio da média histórica, sem ajuste de inflação.
+  A nota de R$ 12.793.282.740,00 de 06/11/2024 é descartada por regra aprovada.
+
+historico:
+  - data: 2026-12-02
+    tipo: criacao
+    descricao: >
+      Ficha aberta. Leitura das referências passa a usar gold/base_bairros_brasil/ e
+      gold/base_municipios_brasil/. Schedule alterado de @daily para @weekly. Remoção de
+      outliers por 3 desvios-padrão substituída pelo descarte da nota de R$ 12,79 bi de
+      06/11/2024; aliases de bairro adicionados. Contagem de consumo interno/externo
+      corrigida (comparação com a caixa errada zerava os valores).

@@ -1,5 +1,4 @@
-# 1. Usa a base que você acabou de buildar com sucesso
-# Base do R (dags/utils/r_duckdb). O Makefile sobrescreve via --build-arg.
+# 1. Base do R (dags/utils/r_duckdb). O Makefile sobrescreve via --build-arg.
 ARG BASE_IMAGE=utils-r_duckdb:4.6.1-1
 FROM ${BASE_IMAGE}
 
@@ -10,8 +9,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libuv1t64 \
     && rm -rf /var/lib/apt/lists/*
 
-# 3. Instala os pacotes R necessários para o Google Drive
-RUN R -q -e "pkgs <- c('googledrive', 'dplyr', 'httr'); \
+# 3. Instala os pacotes R necessários: googledrive/httr (Drive), readr (CSV com
+# detecção de encoding), readxl (arquivos .xlsx), purrr e stringr (listagem
+# recursiva e nomes de arquivo)
+RUN R -q -e "pkgs <- c('googledrive', 'dplyr', 'httr', 'purrr', 'stringr', 'readr', 'readxl'); \
              install.packages(pkgs); \
              stopifnot(all(pkgs %in% rownames(installed.packages())))"
 

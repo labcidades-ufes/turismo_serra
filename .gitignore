@@ -2,4 +2,5 @@
 .Rhistory
 .RData
 .Ruserdata
-__pycache__
+__pycache__/
+.segredos/
