@@ -7,9 +7,11 @@ Na silver, todas as colunas de texto são gravadas em maiúsculas e em NFC.
 Alterar nome, tipo ou significado de uma coluna é **ruptura de contrato** e exige aviso de
 30 dias aos consumidores listados em `metadados.yml` ([G-14.1]).
 
+Nenhuma coluna carrega dado pessoal: os arquivos da fonte não trazem CPF, CNPJ nem nome
+de prestador ou tomador.
+
 > **A completar:** as colunas originais da NFS-e passam da bronze para a silver com o nome
-> da fonte. Listar aqui as que não estão abaixo, depois de conferir uma carga, e marcar as
-> que identificam pessoa (CPF, CNPJ de empresário individual, nome) — §7.2 e §10.
+> da fonte. Listar aqui as que não estão abaixo, depois de conferir uma carga — §7.2.
 
 ---
 

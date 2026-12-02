@@ -39,11 +39,12 @@ classificacao:             # por tabela — [G-9.1]; §9.2 propõe Interno até 
   - tabela: bronze/turismo_serra/turismo_serra
     nivel: interno
     justificativa: >
-      Microdado de nota fiscal cedido pela Prefeitura. Confirmar se os arquivos trazem
-      CPF/CNPJ ou nome de prestador/tomador; se trouxerem, o nível é pessoal.
+      Microdado de nota fiscal cedido pela Prefeitura, sem CPF, CNPJ ou nome de prestador
+      ou tomador (verificado pelo responsável em 2026-12-02). Interno pelo acordo com a
+      Prefeitura, não por dado pessoal.
   - tabela: silver/turismo_serra/turismo_serra
     nivel: interno
-    justificativa: Mesmo conteúdo da bronze, tipado e enriquecido; mesma ressalva.
+    justificativa: Mesmo conteúdo da bronze, tipado e enriquecido; sem dado pessoal.
   - tabela: gold/turismo_serra/turismo_serra_indicadores_mensais
     nivel: interno
     justificativa: Agregado mensal; abertura conforme acordo com a Prefeitura.
@@ -55,14 +56,14 @@ classificacao:             # por tabela — [G-9.1]; §9.2 propõe Interno até 
     justificativa: Agregado por mês e origem do consumo; abertura conforme acordo com a Prefeitura.
   - tabela: gold/turismo_serra/turismo_serra_detalhe
     nivel: interno
-    justificativa: Nível de nota fiscal; mesma ressalva da bronze.
+    justificativa: Nível de nota fiscal, sem dado pessoal; abertura conforme acordo com a Prefeitura.
 
 tabelas:
   - caminho: bronze/turismo_serra/turismo_serra_<AAAAMMDD>.parquet
     camada: bronze
     granularidade: uma linha por nota fiscal, todas as colunas originais como texto
     chave: []              # a fonte não fornece o número da NFS-e
-    volume_aproximado: A DEFINIR (anotar após a primeira carga)
+    volume_aproximado: 939.121 linhas de 61 arquivos (carga de 2026-12-02)
   - caminho: silver/turismo_serra/turismo_serra_<AAAAMMDD>.parquet
     camada: silver
     granularidade: uma linha por nota fiscal válida a partir de jan/2024
