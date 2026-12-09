@@ -15,8 +15,6 @@ curador:
   nome: Maycon Ricardo Carneiro Brendler   # igual ao owner da DAG — [G-4.1]
   contato: maycon.brendler@edu.ufes.br
   designado_em: '2026-04-29'
-  status: curador responsável pela base; contato e data da designação informados por ele em 09/12/2026;
-    confirmação formal do gestor do datalake pendente.
 
 estado: homologacao        # proposta | homologacao | producao | manutencao_reduzida | depreciada | descomissionada
 criticidade: relevante     # curador (09/12/2026): painel apresentado uma vez a gestores, sem exposição pública; passa a critica se for publicado ou entregue à Prefeitura — [G-8.2]
