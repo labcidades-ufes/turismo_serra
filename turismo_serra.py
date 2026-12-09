@@ -42,5 +42,7 @@ with DAG(
     pre_processamento = docker_task("pre_processamento_turismo_serra", "turismo_serra-pre_processamento:latest")
     # Gold: indicadores econômicos
     processamento     = docker_task("processamento_turismo_serra", "turismo_serra-processamento:latest")
+    # Reformata os indicadores da Gold (CSV e XLSX em dataviz/turismo_serra/); nao calcula nada.
+    exportacao        = docker_task("exportacao_turismo_serra", "turismo_serra-exportacao:latest")
 
-    coleta >> pre_processamento >> processamento
+    coleta >> pre_processamento >> processamento >> exportacao

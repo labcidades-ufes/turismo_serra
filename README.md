@@ -17,13 +17,15 @@ Submódulo do [Data Lake do Lab Cidades UFES](https://github.com/labcidades-ufes
 - `coleta/`: baixa os arquivos mensais de NFS-e (CSV, TXT, XLSX ou planilha Google, incluindo subpastas) de uma pasta pública do Google Drive, detecta o encoding, descarta a versão de menor volume quando o mesmo arquivo existe em mais de um formato e salva na camada bronze.
 - `pre_processamento/`: limpa, tipa e enriquece os dados da bronze (via fuzzy matching contra as bases gold `base_bairros_brasil`, `base_municipios_brasil` e `base_cnae`) para a camada silver.
 - `processamento/`: agrega a silver e calcula os indicadores econômicos para a camada gold.
-- `turismo_serra.py`: DAG do Airflow que encadeia as três etapas (`coleta -> pre_processamento -> processamento`).
+- `exportacao/`: etapa opcional que reformata os três indicadores da Gold em CSV e XLSX, em `dataviz/turismo_serra/`. Não exporta o `detalhe` (nota a nota) e herda a classificação interna da base.
+- `turismo_serra.py`: DAG do Airflow que encadeia as etapas (`coleta -> pre_processamento -> processamento -> exportacao`).
 
 ## Fluxo do pipeline
 
 1. Coleta: Google Drive (CSVs de NFS-e) -> `bronze/turismo_serra/`
 2. Pré-processamento: `bronze/turismo_serra/` + gold de referência (`base_bairros_brasil`, `base_municipios_brasil`, `base_cnae`) -> `silver/turismo_serra/`
 3. Processamento: `silver/turismo_serra/` -> `gold/turismo_serra/`
+4. Exportação (opcional): `gold/turismo_serra/` (indicadores) -> `dataviz/turismo_serra/csv/` e `dataviz/turismo_serra/xlsx/`
 
 ## Convenção de camadas
 

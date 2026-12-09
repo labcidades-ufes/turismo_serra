@@ -57,6 +57,9 @@ classificacao:             # por tabela — [G-9.1]; §9.2 propõe Interno até 
   - tabela: gold/turismo_serra/turismo_serra_detalhe
     nivel: interno
     justificativa: Nível de nota fiscal, sem dado pessoal; abertura conforme acordo com a Prefeitura.
+  - tabela: dataviz/turismo_serra/
+    nivel: interno
+    justificativa: Cópia em CSV/XLSX dos agregados da gold (sem o detalhe); herda o nível interno até o acordo com a Prefeitura.
 
 tabelas:
   - caminho: bronze/turismo_serra/turismo_serra_<AAAAMMDD>.parquet
@@ -89,6 +92,11 @@ tabelas:
     granularidade: uma linha por nota fiscal (silver + indicadores do mês)
     chave: []
     volume_aproximado: igual à silver
+  - caminho: dataviz/turismo_serra/csv/labcidades_turismo_serra_<tabela>.csv e dataviz/turismo_serra/xlsx/LabCidades - Dados turismo_serra.xlsx
+    camada: exportacao
+    granularidade: igual às tabelas de indicadores da gold (mensais, cnae, origem); sem o detalhe
+    chave: []
+    volume_aproximado: igual às tabelas de indicadores da gold
 
 dicionario: docs/dicionario.md
 
@@ -139,3 +147,10 @@ historico:
       outliers por 3 desvios-padrão substituída pelo descarte da nota de R$ 12,79 bi de
       06/11/2024; aliases de bairro adicionados. Contagem de consumo interno/externo
       corrigida (comparação com a caixa errada zerava os valores).
+  - data: 2026-12-09
+    tipo: mudanca
+    descricao: >
+      Etapa opcional de exportação: CSV e XLSX dos três indicadores da gold em
+      dataviz/turismo_serra/, sem o detalhe; classificação interna mantida. O
+      pré-processamento foi dividido em funções por etapa, sem mudança de regra; o
+      processamento deixou de instalar arrow, tidyr, lubridate e glue.
