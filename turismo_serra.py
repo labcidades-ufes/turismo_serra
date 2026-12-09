@@ -5,7 +5,7 @@ import os
 
 # Curador nominal no owner — [G-4.1]. Manter igual ao campo `curador` do metadados.yml.
 default_args = {
-    "owner": "A DEFINIR",
+    "owner": "Maycon Ricardo Carneiro Brendler",
     "depends_on_past": False,
     "start_date": datetime(2024, 1, 1),
     "email_on_failure": False,  # obrigatório True + "email" ao entrar em produção — [G-13.1]
@@ -17,7 +17,7 @@ default_args = {
 docker_network = os.getenv("DOCKER_NETWORK")
 
 
-def docker_task(task_id, image):
+def docker_task(task_id, image, environment=None):
     return DockerOperator(
         task_id=task_id,
         image=image,
@@ -26,6 +26,7 @@ def docker_task(task_id, image):
         docker_url="unix://var/run/docker.sock",
         network_mode=docker_network,
         mount_tmp_dir=False,
+        environment=environment or {},
     )
 
 
@@ -39,7 +40,13 @@ with DAG(
     # Bronze: arquivos de NFS-e do Google Drive → MinIO
     coleta            = docker_task("coleta_turismo_serra", "turismo_serra-coleta:latest")
     # Silver: limpeza, tipagem e enriquecimento com bairros, municípios e CNAE
-    pre_processamento = docker_task("pre_processamento_turismo_serra", "turismo_serra-pre_processamento:latest")
+    pre_processamento = docker_task(
+        "pre_processamento_turismo_serra",
+        "turismo_serra-pre_processamento:latest",
+        # Trava de qualidade da Silver: "true" faz a execucao falhar se uma verificacao
+        # (cobertura do CNAE, queda de registros) sair do limite; "false" so registra o alerta.
+        environment={"SILVER_EXIGIR_QUALIDADE": os.getenv("TURISMO_SERRA_EXIGIR_QUALIDADE", "false")},
+    )
     # Gold: indicadores econômicos
     processamento     = docker_task("processamento_turismo_serra", "turismo_serra-processamento:latest")
     # Reformata os indicadores da Gold (CSV e XLSX em dataviz/turismo_serra/); nao calcula nada.

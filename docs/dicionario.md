@@ -60,7 +60,6 @@ Sem chave: a fonte não fornece o número da NFS-e.
 | `cnae_divergente` | lógico | não | `cod_cnae_nota` diferente de `cod_cnae_arquivo`. |
 | `cod_cnae`, `nome_cnae`, `versao_cnae` | texto | sim | Subclasse oficial (ex.: `5611-2/02`), nome e versão, de `base_cnae`. |
 | `cod_secao`, `cod_divisao`, `cod_grupo`, `cod_classe` | texto | sim | Hierarquia CNAE, de `base_cnae`. |
-| `origem_cliente` | texto | sim | `CONSUMO INTERNO` (tomador da Serra), `CONSUMO EXTERNO` ou nulo. |
 
 ---
 
@@ -106,5 +105,7 @@ Chave: `ano`, `mes`, `origem_cliente`. Só notas com origem identificada.
 
 ## gold — `turismo_serra_detalhe_<AAAAMMDD>.parquet`
 
-Todas as colunas da silver, mais `ano`, `mes`, `indice_atividade`, `variacao_sazonal`,
-`variacao_mom`, `mes_abrev` e `mes_nome` do mês da nota.
+Todas as colunas da silver, mais `origem_cliente` (`CONSUMO INTERNO` se o tomador é da Serra,
+`CONSUMO EXTERNO` se é de outro município, nulo se o município do tomador não foi identificado;
+regra aplicada na Gold sobre `municipio_tomador`), `ano`, `mes`, `indice_atividade`,
+`variacao_sazonal`, `variacao_mom`, `mes_abrev` e `mes_nome` do mês da nota.

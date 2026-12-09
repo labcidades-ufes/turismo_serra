@@ -12,9 +12,11 @@ descricao: >
   externo.
 
 curador:
-  nome: A DEFINIR          # igual ao owner da DAG — [G-4.1]
-  contato: A DEFINIR
-  designado_em: A DEFINIR
+  nome: Maycon Ricardo Carneiro Brendler   # igual ao owner da DAG — [G-4.1]
+  contato: null
+  designado_em: null
+  status: nome preenchido como responsável de fato pela base; contato institucional e data da
+    designação formal pendentes de registro pelo gestor do datalake.
 
 estado: homologacao        # proposta | homologacao | producao | manutencao_reduzida | depreciada | descomissionada
 criticidade: relevante     # confirmar: passa a critica se alimentar painel externo ou entrega à Prefeitura — [G-8.2]
@@ -112,6 +114,9 @@ qualidade:                 # falha => quit(status = 1) — [G-8.1]
     justificativa: Carga vazia não produz indicador válido.
   - dimensao: conformidade
     regra: mesreferencia da silver entre 1 e 12
+  - dimensao: completude
+    regra: antes de gravar, a silver confere cobertura do CNAE (até 5% de notas sem CNAE) e queda de registros em relação à silver anterior (até 5%); fora do limite registra alerta, e com SILVER_EXIGIR_QUALIDADE=true interrompe a execução
+    justificativa: Perda de CNAE ou de registros entre cargas indica problema na fonte ou em uma base de referência.
     justificativa: Mês inválido distorce a série mensal.
 
 dependencias:
@@ -119,8 +124,8 @@ dependencias:
   consumida_por: []        # confirmar: painel Shiny, painel-conecta-turismo-datalake, base_boletim_ecotur
 
 retencao:
-  bronze: A DEFINIR
-  silver: A DEFINIR
+  bronze: Preservar todas as versões; sem exclusão automática
+  silver: Preservar todas as versões; sem exclusão automática
   gold: todas as versões que sustentaram entrega
   preservar: []
 
@@ -154,3 +159,11 @@ historico:
       dataviz/turismo_serra/, sem o detalhe; classificação interna mantida. O
       pré-processamento foi dividido em funções por etapa, sem mudança de regra; o
       processamento deixou de instalar arrow, tidyr, lubridate e glue.
+  - data: 2026-12-09
+    tipo: mudanca
+    descricao: >
+      A classificação interno/externo (origem_cliente) passou da silver para a gold, por ser
+      regra de negócio; a silver grava municipio_tomador e uf_tomador. Trava de qualidade
+      na silver (cobertura do CNAE, queda de registros). Testes das funções da silver e da
+      gold em tests/. Curador e owner da DAG preenchidos com o responsável de fato pela
+      base, e retenção de bronze e silver registrada como o comportamento atual.

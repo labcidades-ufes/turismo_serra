@@ -8,6 +8,7 @@
 #           gold/base_municipios_brasil/gold_municipios_YYYYMMDD.parquet
 #           gold/base_cnae/gold_cnae_YYYYMMDD.parquet
 # Saída:    silver/turismo_serra/turismo_serra_YYYYMMDD.parquet
+#           (sem a classificação interno/externo, que é da Gold)
 # ==============================================================================
 
 library(dplyr)
@@ -588,23 +589,14 @@ enriquecer_cnae <- function(dados, ref_cnae) {
   dados
 }
 
-# 2.6 Classificação de origem do consumo (usa a cidade do tomador já padronizada).
-classificar_origem <- function(dados) {
-  # --------------------------------------------------------------------------
-  # 2.6 Classificação de origem do consumo (usa cidade já padronizada)
-  # --------------------------------------------------------------------------
-  dados <- dados |>
+# 2.6 Município e UF do tomador, já padronizados. A classificação interno/externo
+#     é regra de negócio e fica na Gold (processamento_turismo_serra.R).
+padronizar_tomador <- function(dados) {
+  dados |>
     mutate(
       municipio_tomador = cidade_tom_padronizada,
-      uf_tomador = key_uf_tom,
-      origem_cliente = case_when(
-        is.na(cidade_tom_padronizada) | cidade_tom_padronizada == "" ~ NA_character_,
-        cidade_tom_padronizada == "SERRA" ~ "CONSUMO INTERNO",
-        TRUE ~ "CONSUMO EXTERNO"
-      )
+      uf_tomador = key_uf_tom
     )
-  
-  dados
 }
 
 # 2.7 e 2.8 Remove chaves auxiliares e normaliza o texto (NFC + maiúsculas).
@@ -631,6 +623,26 @@ finalizar_silver <- function(dados) {
   dados
 }
 
+# 2.9 Trava de qualidade da Silver (base R puro, testável sem MinIO).
+#     Cada verificação devolve valor, limite e se passou. A fonte não traz número da
+#     NFS-e, então não há chave natural para checar duplicidade; confere-se o que a
+#     Silver controla: volume, cobertura do CNAE e do município do tomador, e queda de
+#     registros em relação à Silver anterior (a base só cresce: arquivos mensais novos).
+avaliar_qualidade_silver <- function(silver, n_anterior = NA_integer_,
+                                     max_sem_cnae = 0.05, max_queda = 0.05) {
+  n <- nrow(silver)
+  sem_cnae <- if (n > 0) mean(is.na(silver$nome_cnae)) else NA_real_
+  sem_tomador <- if (n > 0) mean(is.na(silver$municipio_tomador) | silver$municipio_tomador == "") else NA_real_
+  queda <- if (is.na(n_anterior) || n_anterior <= 0) NA_real_ else (n_anterior - n) / n_anterior
+  data.frame(
+    verificacao = c("registros", "sem_cnae", "sem_municipio_tomador", "queda_vs_silver_anterior"),
+    valor = c(n, sem_cnae, sem_tomador, queda),
+    limite = c(1, max_sem_cnae, NA_real_, max_queda),
+    ok = c(n >= 1, is.na(sem_cnae) || sem_cnae <= max_sem_cnae, TRUE, is.na(queda) || queda <= max_queda),
+    stringsAsFactors = FALSE
+  )
+}
+
 # Encadeia as etapas, na mesma ordem da versão anterior (monolítica).
 process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
   cat(sprintf("[SILVER] Processando %d registros...\n", nrow(bronze)))
@@ -645,7 +657,7 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
   dados   <- enriquecer_prestacao(dados, ref_mun)
   dados   <- enriquecer_tomador(dados, ref_mun)
   dados   <- enriquecer_cnae(dados, ref_cnae)
-  dados   <- classificar_origem(dados)
+  dados   <- padronizar_tomador(dados)
   finalizar_silver(dados)
 }
 
@@ -671,6 +683,19 @@ tryCatch({
     ref_municipios = inputs$municipios,
     ref_cnae       = inputs$cnae
   )
+  # Trava de qualidade: lê a Silver anterior ANTES de gravar a nova.
+  anterior <- tryCatch(read_latest_parquet_from_minio("silver/turismo_serra/"), error = function(e) NULL)
+  qualidade <- avaliar_qualidade_silver(silver, n_anterior = if (is.null(anterior)) NA_integer_ else nrow(anterior))
+  for (i in seq_len(nrow(qualidade)))
+    cat(sprintf("[SILVER][QUALIDADE] %s: %s | limite %s | %s\n", qualidade$verificacao[i],
+                format(qualidade$valor[i], digits = 4), format(qualidade$limite[i]),
+                if (qualidade$ok[i]) "ok" else "FORA DO LIMITE"))
+  if (any(!qualidade$ok)) {
+    reprovadas <- paste(qualidade$verificacao[!qualidade$ok], collapse = ", ")
+    if (tolower(Sys.getenv("SILVER_EXIGIR_QUALIDADE", "false")) %in% c("true", "1", "yes"))
+      stop("Trava de qualidade da Silver reprovada: ", reprovadas)
+    cat(sprintf("[SILVER][ALERTA] Verificações fora do limite: %s\n", reprovadas))
+  }
   saida <- salvar_silver(silver)
   cat(sprintf("[SILVER] Concluído: %s | %d registros\n", saida, nrow(silver)))
 }, error = function(e) {

@@ -3,6 +3,7 @@
 # Script: processamento_turismo_serra.R (Gold)
 # Objetivo: Calcular indicadores econômicos de turismo e gravar camada Gold
 # Entrada:  silver/turismo_serra/turismo_serra_YYYYMMDD.parquet
+#           (a Gold classifica a origem do consumo: interno = tomador na Serra)
 # Saída:    gold/turismo_serra/turismo_serra_indicadores_mensais_YYYYMMDD.parquet
 #           gold/turismo_serra/turismo_serra_indicadores_cnae_YYYYMMDD.parquet
 #           gold/turismo_serra/turismo_serra_indicadores_origem_YYYYMMDD.parquet
@@ -35,6 +36,23 @@ ler_silver <- function() {
 }
 
 # ------------------------------------------------------------------------------
+# 1B. Classificação da origem do consumo (regra de negócio, por isso na Gold)
+# ------------------------------------------------------------------------------
+# CONSUMO INTERNO: tomador na Serra; CONSUMO EXTERNO: tomador em outro município;
+# nulo: a Silver não identificou o município do tomador.
+MUNICIPIO_REFERENCIA <- "SERRA"
+
+classificar_origem <- function(dados) {
+  municipio <- toupper(trimws(as.character(dados$municipio_tomador)))
+  dados$origem_cliente <- case_when(
+    is.na(municipio) | municipio == "" ~ NA_character_,
+    municipio == MUNICIPIO_REFERENCIA ~ "CONSUMO INTERNO",
+    TRUE ~ "CONSUMO EXTERNO"
+  )
+  dados
+}
+
+# ------------------------------------------------------------------------------
 # 2. Indicadores mensais agregados
 # ------------------------------------------------------------------------------
 calcular_indicadores_mensais <- function(dados) {
@@ -62,10 +80,8 @@ calcular_indicadores_mensais <- function(dados) {
       total_iss            = sum(iss, na.rm = TRUE),
       qtd_operacoes        = n(),
       ticket_medio         = mean(vlrservicos, na.rm = TRUE),
-      # A Silver grava origem_cliente em maiúsculas; toupper() mantém a contagem
-      # correta mesmo que a caixa mude no futuro.
-      qtd_consumo_interno  = sum(toupper(origem_cliente) == "CONSUMO INTERNO", na.rm = TRUE),
-      qtd_consumo_externo  = sum(toupper(origem_cliente) == "CONSUMO EXTERNO", na.rm = TRUE),
+      qtd_consumo_interno  = sum(origem_cliente == "CONSUMO INTERNO", na.rm = TRUE),
+      qtd_consumo_externo  = sum(origem_cliente == "CONSUMO EXTERNO", na.rm = TRUE),
       .groups = "drop"
     ) |>
     arrange(ano, mes) |>
@@ -164,7 +180,7 @@ salvar_gold <- function(data, sufixo) {
 tryCatch({
   message("--- INICIANDO PROCESSAMENTO TURISMO SERRA ---")
   
-  silver <- ler_silver()
+  silver <- classificar_origem(ler_silver())
   
   indicadores_mensais <- calcular_indicadores_mensais(silver)
   indicadores_cnae    <- calcular_indicadores_cnae(silver)
