@@ -3,14 +3,13 @@
 # Script: processamento_turismo_serra.R (Gold)
 # Objetivo: Calcular indicadores econômicos de turismo e gravar camada Gold
 # Entrada:  silver/turismo_serra/turismo_serra_YYYYMMDD.parquet
-# Saída:    gold/turismo_serra/turismo_serra_indicadores_YYYYMMDD.parquet
+# Saída:    gold/turismo_serra/turismo_serra_indicadores_mensais_YYYYMMDD.parquet
+#           gold/turismo_serra/turismo_serra_indicadores_cnae_YYYYMMDD.parquet
+#           gold/turismo_serra/turismo_serra_indicadores_origem_YYYYMMDD.parquet
 #           gold/turismo_serra/turismo_serra_detalhe_YYYYMMDD.parquet
 # ==============================================================================
 
 library(dplyr)
-library(lubridate)
-library(tidyr)
-library(arrow)
 source("utils.R")
 
 Sys.setlocale("LC_ALL", "C.UTF-8")

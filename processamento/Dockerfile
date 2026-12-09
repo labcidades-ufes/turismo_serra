@@ -2,7 +2,8 @@
 ARG BASE_IMAGE=utils-r_duckdb:4.6.1-1
 FROM ${BASE_IMAGE}
 
-RUN R -q -e "pkgs <- c('dplyr', 'duckdb', 'arrow', 'glue', 'lubridate', 'tidyr'); \
+# duckdb, DBI e aws.s3 já vêm na imagem base (utils.R); aqui só o dplyr.
+RUN R -q -e "pkgs <- c('dplyr'); \
              install.packages(pkgs); \
              stopifnot(all(pkgs %in% rownames(installed.packages())))"
 
