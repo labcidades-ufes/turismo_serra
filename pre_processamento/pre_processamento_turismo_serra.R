@@ -212,9 +212,8 @@ read_inputs <- function() {
 # ------------------------------------------------------------------------------
 # 2. Processamento
 # ------------------------------------------------------------------------------
-process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
-  cat(sprintf("[SILVER] Processando %d registros...\n", nrow(bronze)))
-
+# 2.0 Confere se a Bronze tem as colunas que a Silver usa.
+validar_colunas_bronze <- function(bronze) {
   colunas_obrigatorias <- c(
     "vlrservicos", "iss", "totalliquido", "mesreferencia", "anoreferencia",
     "dtprestacao", "prestadorbairro", "prestacaoservico", "tomadorcidade",
@@ -229,6 +228,10 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
     ))
   }
   
+}
+
+# 2.1 Tipagem: valores monetários, período e data da prestação.
+tipar_bronze <- function(bronze) {
   # 2.1 Tipagem, filtro de período e marcação de outliers
   dados <- bronze |>
     mutate(
@@ -244,6 +247,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
       )))
     )
   
+  dados
+}
+
+# 2.1 Diagnóstico de perdas e filtros (valor > 0; a partir de ANO_INICIAL).
+filtrar_periodo_e_valor <- function(dados) {
   n_total <- nrow(dados)
   if (n_total == 0) stop("A Bronze foi lida, mas não contém registros.")
 
@@ -298,7 +306,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
   if (nrow(dados) == 0) {
     stop("Nenhum registro permaneceu após os filtros de valor e período.")
   }
+  dados
+}
 
+# 2.1 Exclusão da nota atípica aprovada após inspeção.
+remover_nota_descartada <- function(dados) {
   # Exclusão aprovada após inspeção do Top 20. A assinatura usa valor e data
   # porque a fonte não fornece o número da NFS-e. Remove as duas ocorrências
   # da mesma operação, presentes em arquivos CNAE diferentes.
@@ -316,7 +328,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
     n_nota_descartada
   ))
   dados <- dados[!nota_descartada, , drop = FALSE]
+  dados
+}
 
+# 2.2 Chaves de join normalizadas (removidas ao final).
+criar_chaves <- function(dados) {
   # 2.2 Chaves de join normalizadas (removidas ao final)
   #     key_cnae usa o nome do arquivo de origem (origem_arquivo), não o
   #     campo cnaeprestador da linha: o nome do CSV é sempre o código CNAE
@@ -335,7 +351,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
         cod_cnae_nota != cod_cnae_arquivo,
       key_cnae         = cod_cnae_arquivo
     )
+  dados
+}
 
+# 2.3 Enriquecimento: bairros (fuzzy matching contra os bairros de Serra/ES).
+enriquecer_bairros <- function(dados, ref_bairros) {
   # --------------------------------------------------------------------------
   # 2.3 Enriquecimento: bairros — fuzzy matching contra bairros de Serra/ES
   #     (prestador é sempre de Serra; variações de grafia como "CIVIT I" vs
@@ -396,6 +416,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
     }
   }
   
+  dados
+}
+
+# 2.4 Referência de municípios normalizada (usada na prestação e no tomador).
+preparar_ref_municipios <- function(ref_municipios) {
   # --------------------------------------------------------------------------
   # 2.4 Enriquecimento: município informado em prestacaoservico e município
   #     do tomador. Prestacaoservico é padronizado, mas não determina incidência,
@@ -418,7 +443,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
     ) |>
     filter(!is.na(sigla_uf_padronizada)) |>
     distinct(sigla_uf_padronizada, nome_municipio, .keep_all = TRUE)
+  ref_mun
+}
 
+# 2.4 Enriquecimento: município informado em prestacaoservico.
+enriquecer_prestacao <- function(dados, ref_mun) {
   ref_mun_unicos <- ref_mun |>
     group_by(nome_municipio) |>
     filter(n() == 1) |>
@@ -475,6 +504,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
   dados <- dados |>
     mutate(municipio_prestacao = cidade_prest_padronizada)
   
+  dados
+}
+
+# 2.4 Enriquecimento: município do tomador (cidade + UF).
+enriquecer_tomador <- function(dados, ref_mun) {
   # --- Tomador: usa cidade + UF para evitar municípios homônimos.
   match_cidade_tom <- fuzzy_match_lookup_uf(
     cidades    = dados$key_cidade_tom,
@@ -515,6 +549,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
     ))
   }
   
+  dados
+}
+
+# 2.5 Enriquecimento: CNAE padronizado.
+enriquecer_cnae <- function(dados, ref_cnae) {
   # --------------------------------------------------------------------------
   # 2.5 Enriquecimento: CNAE — código + nome padronizados lado a lado
   #     (substitui descrcnae, que vem com encoding quebrado da fonte)
@@ -546,6 +585,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
     ))
   }
   
+  dados
+}
+
+# 2.6 Classificação de origem do consumo (usa a cidade do tomador já padronizada).
+classificar_origem <- function(dados) {
   # --------------------------------------------------------------------------
   # 2.6 Classificação de origem do consumo (usa cidade já padronizada)
   # --------------------------------------------------------------------------
@@ -560,6 +604,11 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
       )
     )
   
+  dados
+}
+
+# 2.7 e 2.8 Remove chaves auxiliares e normaliza o texto (NFC + maiúsculas).
+finalizar_silver <- function(dados) {
   # 2.7 Remove chaves auxiliares
   dados <- dados |> select(-starts_with("key_"))
   
@@ -580,6 +629,24 @@ process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
   
   cat(sprintf("[SILVER] Registros finais: %d\n", nrow(dados)))
   dados
+}
+
+# Encadeia as etapas, na mesma ordem da versão anterior (monolítica).
+process_data <- function(bronze, ref_bairros, ref_municipios, ref_cnae) {
+  cat(sprintf("[SILVER] Processando %d registros...\n", nrow(bronze)))
+
+  validar_colunas_bronze(bronze)
+  dados   <- tipar_bronze(bronze)
+  dados   <- filtrar_periodo_e_valor(dados)
+  dados   <- remover_nota_descartada(dados)
+  dados   <- criar_chaves(dados)
+  dados   <- enriquecer_bairros(dados, ref_bairros)
+  ref_mun <- preparar_ref_municipios(ref_municipios)
+  dados   <- enriquecer_prestacao(dados, ref_mun)
+  dados   <- enriquecer_tomador(dados, ref_mun)
+  dados   <- enriquecer_cnae(dados, ref_cnae)
+  dados   <- classificar_origem(dados)
+  finalizar_silver(dados)
 }
 
 # ------------------------------------------------------------------------------
